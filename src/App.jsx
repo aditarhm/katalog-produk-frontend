@@ -1,21 +1,31 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import Header from './components/Header';
 import RingkasanProduk from './components/RingkasanProduk';
 import FormTambahProduk from './components/FormTambahProduk';
 import DaftarProduk from './components/DaftarProduk';
+import { filterProduk } from './utils/produkUtils';
 import './App.css';
+
+const API_URL = 'https://dummyjson.com/products/category/laptops';
 
 export default function App() {
   const [daftarProduk, setDaftarProduk] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [kataKunci, setKataKunci] = useState('');
+  const [debouncedKataKunci, setDebouncedKataKunci] = useState('');
 
-  const API_URL = 'https://dummyjson.com/products/category/laptops';
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedKataKunci(kataKunci);
+    }, 300);
 
-  const fetchProduk = async () => {
+    return () => clearTimeout(timer);
+  }, [kataKunci]);
+
+  const fetchProduk = useCallback(async () => {
     setLoading(true);
     setError(null);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
 
     try {
       const response = await fetch(API_URL);
@@ -30,7 +40,7 @@ export default function App() {
         id: item.id,
         nama: item.title,
         kategori: 'Laptop & Gadget',
-        harga: item.price * 16000, // Konversi USD ke Rupiah agar serasi
+        harga: item.price * 16000,
         stok: item.stock,
       }));
 
@@ -40,16 +50,19 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  };
-
+  }, []);
 
   useEffect(() => {
     fetchProduk();
+  }, [fetchProduk]);
+
+  const handleTambahProduk = useCallback((produkBaru) => {
+    setDaftarProduk((prev) => [produkBaru, ...prev]);
   }, []);
 
-  const handleTambahProduk = (produkBaru) => {
-    setDaftarProduk([produkBaru, ...daftarProduk]);
-  };
+  const produkTerfilter = useMemo(() => {
+    return filterProduk(daftarProduk, debouncedKataKunci);
+  }, [daftarProduk, debouncedKataKunci]);
 
   return (
     <div className="app-container">
@@ -58,7 +71,7 @@ export default function App() {
         deskripsi="Sistem manajemen inventaris terintegrasi dengan DummyJSON API"
       />
 
-      <RingkasanProduk daftarProduk={daftarProduk} />
+      <RingkasanProduk daftarProduk={produkTerfilter} />
 
       <main className="content-layout">
         <section className="form-section">
@@ -66,10 +79,26 @@ export default function App() {
         </section>
 
         <section className="list-section">
-          <h3>Daftar Produk Toko</h3>
+          <div className="list-header">
+            <h3>Daftar Produk Toko</h3>
+            <input
+              type="text"
+              placeholder="Cari produk atau kategori..."
+              value={kataKunci}
+              onChange={(e) => setKataKunci(e.target.value)}
+              style={{
+                padding: '8px 12px',
+                borderRadius: '6px',
+                border: '1px solid #cbd5e1',
+                marginBottom: '12px',
+                width: '100%',
+                boxSizing: 'border-box',
+              }}
+            />
+          </div>
 
           <DaftarProduk
-            daftarProduk={daftarProduk}
+            daftarProduk={produkTerfilter}
             loading={loading}
             error={error}
             onCobaLagi={fetchProduk}
