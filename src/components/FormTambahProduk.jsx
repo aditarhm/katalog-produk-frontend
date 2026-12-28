@@ -1,81 +1,239 @@
 import { useState } from 'react';
+import { validasiProdukBaru } from '../utils/produkUtils';
+
+const INITIAL_FORM = {
+  nama: '',
+  kategori: 'Elektronik',
+  harga: '',
+  stok: '',
+  deskripsi: '',
+};
+
+const KATEGORI_SUGGESTIONS = [
+  'Elektronik',
+  'Aksesoris',
+  'Perlengkapan Kerja',
+  'Audio',
+  'Umum',
+];
+
+const AI_DRAFT_ENDPOINT = 'http://localhost:3000/ai/draft-produk';
 
 export default function FormTambahProduk({ onTambahProduk }) {
-  const [nama, setNama] = useState('');
-  const [kategori, setKategori] = useState('Elektronik');
-  const [harga, setHarga] = useState('');
-  const [stok, setStok] = useState('');
+  const [form, setForm] = useState(INITIAL_FORM);
+  const [formError, setFormError] = useState('');
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiNotice, setAiNotice] = useState('');
 
-    if (!nama.trim() || !harga || !stok) {
-      alert('Mohon isi semua field!');
+  function handleChange(e) {
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
+    if (formError) setFormError('');
+  }
+
+  async function handleGenerateDraftAi() {
+    const prompt = aiPrompt.trim();
+    if (!prompt) {
+      setAiError('Tulis deskripsi singkat produk dulu.');
+      setAiNotice('');
       return;
     }
 
+    setAiLoading(true);
+    setAiError('');
+    setAiNotice('');
+
+    try {
+      const token = import.meta.env.VITE_AI_ACCESS_TOKEN;
+      const res = await fetch(AI_DRAFT_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ prompt }),
+      });
+
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(text || `HTTP ${res.status}`);
+      }
+
+      if (!res.ok) {
+        const message = Array.isArray(data?.message)
+          ? data.message.join(' ')
+          : data?.message;
+        throw new Error(message || 'Gagal membuat draf AI.');
+      }
+
+      setForm((prev) => ({
+        ...prev,
+        nama: data.nama ?? '',
+        kategori: data.kategori ?? 'Umum',
+        harga: String(data.harga ?? 0),
+        stok: String(data.stok ?? 0),
+        deskripsi: data.deskripsi ?? '',
+      }));
+
+      setAiNotice(
+        data.isFallback
+          ? data.catatan || 'Draf memakai fallback aman; cek manual sebelum simpan.'
+          : 'Draf AI terisi ke form. Periksa kembali lalu klik Tambah Produk.',
+      );
+    } catch (err) {
+      setAiError(err?.message || 'Terjadi kesalahan saat memanggil AI.');
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    setFormError('');
+
     const produkBaru = {
       id: Date.now(),
-      nama,
-      kategori,
-      harga: Number(harga),
-      stok: Number(stok),
+      nama: form.nama.trim(),
+      kategori: form.kategori.trim() || 'Umum',
+      harga: Number(form.harga),
+      stok: Number(form.stok),
+      deskripsi: form.deskripsi.trim(),
     };
 
-    onTambahProduk(produkBaru);
+    const hasilValidasi = validasiProdukBaru(produkBaru);
+    if (!hasilValidasi.valid) {
+      setFormError(hasilValidasi.pesan);
+      return;
+    }
+
+    onTambahProduk?.(produkBaru);
 
     // Reset form
-    setNama('');
-    setKategori('Elektronik');
-    setHarga('');
-    setStok('');
-  };
+    setForm(INITIAL_FORM);
+    setAiPrompt('');
+    setAiNotice('');
+    setAiError('');
+  }
 
   return (
     <form className="form-tambah" onSubmit={handleSubmit}>
       <h3>Tambah Produk Baru</h3>
+
+      <div className="ai-draft-box">
+        <label htmlFor="ai-prompt">Generate draf dengan AI</label>
+        <div className="ai-draft-controls">
+          <input
+            id="ai-prompt"
+            type="text"
+            value={aiPrompt}
+            onChange={(e) => setAiPrompt(e.target.value)}
+            placeholder="Contoh: Kopi susu gula aren 500ml harga 18000 stok 25"
+            disabled={aiLoading}
+          />
+          <button
+            type="button"
+            className="btn-ai"
+            onClick={handleGenerateDraftAi}
+            disabled={aiLoading}
+          >
+            {aiLoading ? 'Membuat draf...' : 'Generate Draf AI'}
+          </button>
+        </div>
+        {aiNotice && <p className="ai-notice">{aiNotice}</p>}
+        {aiError && (
+          <p className="ai-error" role="alert">
+            {aiError}
+          </p>
+        )}
+      </div>
+
       <div className="form-group">
-        <label>Nama Produk:</label>
+        <label htmlFor="nama">Nama Produk:</label>
         <input
+          id="nama"
+          name="nama"
           type="text"
           placeholder="Contoh: Mouse Wireless Logitech"
-          value={nama}
-          onChange={(e) => setNama(e.target.value)}
+          value={form.nama}
+          onChange={handleChange}
+          required
         />
       </div>
 
       <div className="form-group">
-        <label>Kategori:</label>
-        <select value={kategori} onChange={(e) => setKategori(e.target.value)}>
-          <option value="Elektronik">Elektronik</option>
-          <option value="Aksesoris">Aksesoris</option>
-          <option value="Perlengkapan Kerja">Perlengkapan Kerja</option>
-          <option value="Audio">Audio</option>
-        </select>
+        <label htmlFor="kategori">Kategori:</label>
+        <input
+          id="kategori"
+          name="kategori"
+          type="text"
+          list="kategori-options"
+          placeholder="Pilih atau ketik kategori"
+          value={form.kategori}
+          onChange={handleChange}
+        />
+        <datalist id="kategori-options">
+          {KATEGORI_SUGGESTIONS.map((kat) => (
+            <option key={kat} value={kat} />
+          ))}
+        </datalist>
       </div>
 
       <div className="form-row">
         <div className="form-group">
-          <label>Harga (Rp):</label>
+          <label htmlFor="harga">Harga (Rp):</label>
           <input
+            id="harga"
+            name="harga"
             type="number"
+            min="0"
             placeholder="Contoh: 150000"
-            value={harga}
-            onChange={(e) => setHarga(e.target.value)}
+            value={form.harga}
+            onChange={handleChange}
+            required
           />
         </div>
         <div className="form-group">
-          <label>Jumlah Stok:</label>
+          <label htmlFor="stok">Jumlah Stok:</label>
           <input
+            id="stok"
+            name="stok"
             type="number"
+            min="0"
             placeholder="Contoh: 10"
-            value={stok}
-            onChange={(e) => setStok(e.target.value)}
+            value={form.stok}
+            onChange={handleChange}
+            required
           />
         </div>
       </div>
 
-      <button type="submit" className="btn-submit">+ Tambah Produk</button>
+      <div className="form-group">
+        <label htmlFor="deskripsi">Deskripsi:</label>
+        <textarea
+          id="deskripsi"
+          name="deskripsi"
+          rows={3}
+          placeholder="Deskripsi singkat produk (opsional)"
+          value={form.deskripsi}
+          onChange={handleChange}
+        />
+      </div>
+
+      {formError && (
+        <p className="form-error" role="alert">
+          {formError}
+        </p>
+      )}
+
+      <button type="submit" className="btn-submit">
+        + Tambah Produk
+      </button>
     </form>
   );
 }
