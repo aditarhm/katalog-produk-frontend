@@ -17,7 +17,10 @@ const KATEGORI_SUGGESTIONS = [
   'Umum',
 ];
 
-const AI_DRAFT_ENDPOINT = 'http://localhost:3000/ai/draft-produk';
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+).replace(/\/+$/, '');
+const AI_DRAFT_ENDPOINT = `${API_BASE_URL}/ai/draft-produk`;
 
 export default function FormTambahProduk({ onTambahProduk }) {
   const [form, setForm] = useState(INITIAL_FORM);
